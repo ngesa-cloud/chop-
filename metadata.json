@@ -1,6 +1,0 @@
-{
-  "name": "Chop UI",
-  "description": "Slice images into 3x3 Instagram profile grids or carousels with smart edge padding and instant ZIP export.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
