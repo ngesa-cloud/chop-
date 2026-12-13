@@ -1,0 +1,2270 @@
+################################################################
+# CHOP UI - SINGLE-FILE PROJECT BUNDLE
+# Every text file in chop-ui-github.zip, in order.
+# Each file begins with a line: ==== FILE: <path> ====
+# Binary files (sample .jpg images) are listed at the end and are
+# included in the zip, not in this bundle.
+# Read AI_STUDIO_MASTER_PROMPT.md first.
+################################################################
+
+==== FILE: .gitignore ====
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+.aistudio/
+.playwright-cli/
+
+==== END FILE: .gitignore ====
+
+==== FILE: AI_STUDIO_MASTER_PROMPT.md ====
+# Chop UI: master instructions for AI Studio
+
+You are working on the Chop UI project, provided as the attached zip. Read this whole document before changing anything. Follow it on every turn. If a request conflicts with these instructions, say so and ask before proceeding.
+
+## 1. Purpose
+
+Chop UI slices one photo into numbered PNG tiles for Instagram:
+- Profile grid (3:4 tiles). Instagram shows the newest post first, so the user posts 09 first and 01 last.
+- Carousel (1:1 tiles). The user posts 01 first and swipes to 09.
+
+Everything runs in the browser with HTML5 Canvas and JSZip. There is no backend, no accounts, no database, and no AI features. User images never leave the device.
+
+## 2. Hard constraints
+
+- Do not call any AI model or external API. Do not add Gemini, `@google/genai`, or any API key or `.env` handling.
+- Do not add a server, Express, or any backend code.
+- Do not upload, store, or transmit user images anywhere. All image work stays client-side.
+- Do not reintroduce AI Studio references: no AI Studio comments, README links, `.aistudio` folders, or `majorCapabilities` in `metadata.json`.
+- Do not commit generated artifacts, screenshots, temporary files, or `node_modules`.
+- Do not add `console.log` calls to committed code.
+- Do not add a dependency unless a feature needs it. State the reason in your reply when you add one.
+- Do not remove the `copy-unbundled-src-assets` plugin in `vite.config.ts`.
+
+## 3. Stack (keep these)
+
+- React 19 with TypeScript (strict mode is on in `tsconfig.json`).
+- Vite 8 with `@vitejs/plugin-react` and `@tailwindcss/vite`.
+- Tailwind CSS v4 (`tailwindcss` ^4.3.3).
+- `lucide-react` for icons.
+- `jszip` for ZIP export.
+- `tsx` runs the test file.
+
+Scripts in `package.json`:
+- `dev`: `vite --port=3000`
+- `build`: `vite build`
+- `preview`: `vite preview`
+- `test`: `tsx --test src/utils/chopLogic.test.ts`
+- `lint`: `tsc --noEmit`
+- `clean`: `rm -rf dist`
+
+## 4. File map
+
+```
+.gitignore                    Ignores node_modules, dist, coverage, .env*, .aistudio, .playwright-cli
+README.md                     User-facing description, features, scripts, project layout
+AI_STUDIO_MASTER_PROMPT.md    This document
+index.html                    Entry HTML, fonts, meta tags
+metadata.json                 App name and description
+package.json                  Dependencies and scripts
+tsconfig.json                 Strict TypeScript config
+vite.config.ts                Tailwind and React plugins, asset-copy plugin, '@' alias
+src/main.tsx                  Mounts <App />
+src/App.tsx                   All app state and wiring
+src/index.css                 Global styles
+src/components/TopBar.tsx             Header with upload button
+src/components/ControlSidebar.tsx     Upload, samples, mode, preset, tile size, fit, padding colour, chop button
+src/components/ResultStage.tsx        Results: contact-sheet preview with cut-line overlay, tile list, downloads, ZIP, posting instruction
+src/components/TileLightbox.tsx       Full-size tile viewer with previous/next and keyboard arrows
+src/components/GuideSection.tsx       In-page guide
+src/data/samples.ts                   Built-in sample artworks (URLs under /src/assets/images/)
+src/assets/images/concrete-wide.jpg           Sample, 16:9 wide
+src/assets/images/terracotta-studio.jpg       Sample, 4:3 studio
+src/assets/images/monstera-portrait.jpg       Sample, 3:4 portrait
+src/utils/chopLogic.ts        Pure layout, ordering, and naming logic. No browser dependencies.
+src/utils/chopLogic.test.ts   Unit tests for chopLogic.ts (node:test)
+src/utils/imageProcessor.ts   Canvas slicing, image loading, colour sampling, ZIP export
+```
+
+## 5. Layout and ordering spec (must match `chop_web.py`)
+
+Keep `src/utils/chopLogic.ts` pure. Keep Canvas code in `src/utils/imageProcessor.ts`.
+
+Tile sizes:
+- Grid: `tileW = tileSize`, `tileH = floor(tileSize * 4 / 3)`. Default 1080 x 1440. Option 720 x 960.
+- Carousel: `tileW = tileH = tileSize`. Default 1080 x 1080. Option 720 x 720.
+
+Presets (cols x rows): 3x3 (9 pieces, default), 3x2 (6), 3x1 (3), 2x2 (4).
+
+Fit strategies:
+- `smart-pad` (default): scale the source to the canvas width. Centre it vertically on a canvas of `cols*tileW` by `rows*tileH`. Fill the leftover space with the fill colour, which defaults to the source's top-left pixel `(0, 0)`. If the scaled image is taller than the canvas, crop equally from top and bottom. The UI calls this "smart padding".
+- `cover`: scale so the image fills the canvas, then centre-crop. The UI calls this "Center crop".
+
+Posting order:
+- Grid: 09, 08, 07, 06, 05, 04, 03, 02, 01 (newest first).
+- Carousel: 01 through 09.
+
+Posting instructions shown to the user:
+- Grid: "Post the newest first: 09 first, 01 last."
+- Carousel: "Post in order: 01 first, 09 last."
+
+Naming:
+- Piece files: `piece_NN.png`, two digits, row-major order (left to right, top to bottom).
+- ZIP: `<sanitized-stem>_<unix-time>_<mode>.zip`. The sanitized stem replaces every character outside `A-Za-z0-9_-` with `_`.
+
+Rules for changing this logic:
+- Any change must keep `npm test` passing.
+- If you change behaviour on purpose, update the tests and say so in your reply.
+
+## 6. UX rules
+
+- Changing mode, preset, tile size, fit strategy, or padding colour re-slices the current image immediately.
+- Each piece can be downloaded on its own. "Download all as ZIP" bundles all pieces.
+- Clicking a tile opens a lightbox with previous/next buttons, keyboard arrows, and a download button.
+- The results area shows a contact-sheet preview with a hairline cut-line overlay that marks exact tile boundaries.
+- Show an error message when a file can't be read, and let the user dismiss it.
+- Padding colour: a colour picker with a reset button that restores the sampled top-left pixel.
+- The layout must work on phones (below 1024px) and on desktop. On phones, the results section scrolls into view after chopping.
+- Keep the accessibility labels (`aria-label`s) on controls.
+
+## 7. Samples
+
+- Built-in samples are defined in `src/data/samples.ts`. Their URLs are root-relative, like `/src/assets/images/concrete-wide.jpg`.
+- `vite.config.ts` copies `src/assets` into `dist/` on build so those URLs resolve in production. Keep this working.
+- If you add a sample, add its file under `src/assets/images/`, add an entry to `SAMPLE_ARTWORKS`, and use a clean lowercase-with-hyphens file name.
+
+## 8. Code style
+
+- Strict TypeScript. Avoid `any`. If you must use it, add a comment explaining why.
+- Keep components small and in `src/components/`.
+- Keep app state in `App.tsx`.
+- Use named exports for utilities and tests.
+- Keep comments short and about the code, not about the tool that generated it.
+- Match the existing Tailwind class style. Dark theme: background `#0B0B0C`, text `zinc-100`.
+
+## 9. Before you finish any change
+
+Run these and confirm they pass:
+1. `npm install` (only if dependencies changed)
+2. `npm test`: all 8 tests pass.
+3. `npm run lint`: no type errors.
+4. `npm run build`: builds `dist/` and copies the sample images.
+
+If you cannot run a command, say so and explain what you checked by reading the code.
+
+## 10. Repository hygiene
+
+- Keep `.gitignore` covering `node_modules/`, `dist/`, `coverage/`, `.env*`, `.aistudio/`, and `.playwright-cli/`.
+- Keep the README accurate. If you change a script, feature, or file, update the README in the same change.
+- Keep this file and `AI_STUDIO_MASTER_PROMPT.md` up to date when the rules change.
+
+## 11. Known open items
+
+Check these first, and fix them only if the user asks:
+- `typescript` is pinned to `^7.0.2`. Confirm that version installs. If it doesn't, change it to the latest 5.x.
+- `npm run dev` binds to `0.0.0.0` (via `--host`). This exposes the dev server to the local network. Confirm this is wanted before changing it.
+- There is no `bun.lock` or `package-lock.json`. The user should generate one before publishing.
+- There is no LICENSE file. The README says none has been chosen yet.
+- `npm run build` and `npm run dev` have not been verified on a clean install.
+
+## 12. Your first reply
+
+Start by reading `package.json`, `src/utils/chopLogic.ts`, and `src/App.tsx`. Then confirm in two or three sentences what you found, and list any problems you see. Do not change any code until the user asks for a change.
+
+==== END FILE: AI_STUDIO_MASTER_PROMPT.md ====
+
+==== FILE: README.md ====
+# Chop UI
+
+Client-side web app that slices an image into numbered PNG tiles for Instagram profile grids (`3:4`) or carousels (`1:1`). All cropping, padding, and ZIP packaging runs locally in the browser using HTML5 Canvas and JSZip.
+
+## Features
+
+- **Profile grid (`3:4`)**: Exports `1080 × 1440` (or `720 × 960`) portrait tiles with reverse posting order (`09` first, `01` last) so the completed grid aligns on an Instagram profile.
+- **Carousel (`1:1`)**: Exports `1080 × 1080` (or `720 × 720`) square tiles ordered `01` through `09`.
+- **Smart padding & center crop**: Samples the image's top-left pixel `(0, 0)` to pad wide images seamlessly, with an optional custom padding color picker or Center crop mode.
+- **Grid presets**: `3 × 3` (9 pieces), `3 × 2` (6 pieces), `3 × 1` (3 pieces), and `2 × 2` (4 pieces).
+- **Inspect & export**: Source fit cut-line overlay, tile lightbox with keyboard navigation, individual PNG downloads, and one-click ZIP export (`<sanitized-stem>_<unix-time>_<mode>.zip`).
+
+## Scripts
+
+```bash
+npm run dev      # Start Vite dev server on port 3000
+npm test         # Run unit tests for layout and ordering logic
+npm run lint     # Type-check with tsc --noEmit
+npm run build    # Build production bundle into dist/
+npm run preview  # Preview the production build locally
+npm run clean    # Remove dist/
+```
+
+==== END FILE: README.md ====
+
+==== FILE: index.html ====
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chop UI — Instagram Grid &amp; Carousel Image Slicer</title>
+    <meta
+      name="description"
+      content="Slice images into 3x3 Instagram profile grids or carousels with smart edge padding and instant ZIP export."
+    />
+    <meta property="og:title" content="Chop UI — Instagram Grid &amp; Carousel Image Slicer" />
+    <meta
+      property="og:description"
+      content="Slice images into 3x3 Instagram profile grids or carousels with smart edge padding and instant ZIP export."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#0B0B0C] text-zinc-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
+==== END FILE: index.html ====
+
+==== FILE: metadata.json ====
+{
+  "name": "Chop UI",
+  "description": "Slice images into 3x3 Instagram profile grids or carousels with smart edge padding and instant ZIP export.",
+  "requestFramePermissions": []
+}
+
+==== END FILE: metadata.json ====
+
+==== FILE: package.json ====
+{
+  "name": "chop-ui",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Slice images into Instagram profile grids or carousels, client-side.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port=3000",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "tsx --test src/utils/chopLogic.test.ts",
+    "lint": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "vite": "^8.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2"
+  }
+}
+
+==== END FILE: package.json ====
+
+==== FILE: src/App.tsx ====
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { TopBar } from './components/TopBar';
+import { ControlSidebar } from './components/ControlSidebar';
+import { ResultStage } from './components/ResultStage';
+import { TileLightbox } from './components/TileLightbox';
+import { GuideSection } from './components/GuideSection';
+import {
+  ChopMode,
+  FitStrategy,
+  GRID_PRESETS,
+} from './utils/chopLogic';
+import {
+  ChopResult,
+  LoadedImageSource,
+  SlicedPiece,
+  buildPiecesZipBlob,
+  loadImageFromFile,
+  loadImageFromUrl,
+  revokeChopResult,
+  sliceImageSource,
+  triggerBlobDownload,
+} from './utils/imageProcessor';
+import { SampleArtwork } from './data/samples';
+
+export default function App() {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const requestIdRef = useRef(0);
+  const sourceRef = useRef<LoadedImageSource | null>(null);
+  const resultRef = useRef<ChopResult | null>(null);
+
+  const [source, setSource] = useState<LoadedImageSource | null>(null);
+  const [result, setResult] = useState<ChopResult | null>(null);
+  const [mode, setMode] = useState<ChopMode>('grid');
+  const [presetId, setPresetId] = useState<string>('3x3');
+  const [tileSize, setTileSize] = useState<number>(1080);
+  const [fitStrategy, setFitStrategy] = useState<FitStrategy>('smart-pad');
+  const [fillHex, setFillHex] = useState<string>('#121212');
+  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isDownloadingZip, setIsDownloadingZip] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sourceRef.current?.revokeOnCleanup) {
+        URL.revokeObjectURL(sourceRef.current.url);
+      }
+      revokeChopResult(resultRef.current);
+    };
+  }, []);
+
+  const getPreset = useCallback((id: string) => {
+    return GRID_PRESETS.find((p) => p.id === id) ?? GRID_PRESETS[0];
+  }, []);
+
+  const runSlice = useCallback(
+    async (
+      targetSource: LoadedImageSource,
+      nextMode: ChopMode,
+      nextPresetId: string,
+      nextTileSize: number,
+      nextFitStrategy: FitStrategy,
+      nextFillHex: string
+    ) => {
+      const reqId = ++requestIdRef.current;
+      const preset = getPreset(nextPresetId);
+      setIsProcessing(true);
+      setErrorMessage(null);
+
+      try {
+        const sliced = await sliceImageSource(targetSource, {
+          mode: nextMode,
+          cols: preset.cols,
+          rows: preset.rows,
+          tileSize: nextTileSize,
+          fitStrategy: nextFitStrategy,
+          fillHex: nextFillHex,
+        });
+
+        if (reqId !== requestIdRef.current) {
+          revokeChopResult(sliced);
+          return;
+        }
+
+        revokeChopResult(resultRef.current);
+        resultRef.current = sliced;
+        setResult(sliced);
+        setLightboxIndex(null);
+      } catch (err) {
+        if (reqId === requestIdRef.current) {
+          setErrorMessage(
+            err instanceof Error ? err.message : 'Could not process image.'
+          );
+        }
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setIsProcessing(false);
+        }
+      }
+    },
+    [getPreset]
+  );
+
+  const replaceSource = useCallback((nextSource: LoadedImageSource) => {
+    if (sourceRef.current?.revokeOnCleanup) {
+      URL.revokeObjectURL(sourceRef.current.url);
+    }
+    sourceRef.current = nextSource;
+    setSource(nextSource);
+    setFillHex(nextSource.sampledHex);
+  }, []);
+
+  const handleFileSelected = useCallback(
+    async (file: File) => {
+      setErrorMessage(null);
+      setIsProcessing(true);
+      try {
+        const loaded = await loadImageFromFile(file);
+        replaceSource(loaded);
+        await runSlice(
+          loaded,
+          mode,
+          presetId,
+          tileSize,
+          fitStrategy,
+          loaded.sampledHex
+        );
+      } catch (err) {
+        setIsProcessing(false);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Could not load image file.'
+        );
+      }
+    },
+    [fitStrategy, mode, presetId, replaceSource, runSlice, tileSize]
+  );
+
+  const handleSampleSelected = useCallback(
+    async (sample: SampleArtwork) => {
+      setErrorMessage(null);
+      setIsProcessing(true);
+      try {
+        const loaded = await loadImageFromUrl(sample.url, sample.filename);
+        replaceSource(loaded);
+        await runSlice(
+          loaded,
+          mode,
+          presetId,
+          tileSize,
+          fitStrategy,
+          loaded.sampledHex
+        );
+      } catch (err) {
+        setIsProcessing(false);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Could not load sample image.'
+        );
+      }
+    },
+    [fitStrategy, mode, presetId, replaceSource, runSlice, tileSize]
+  );
+
+  const handleModeChange = (nextMode: ChopMode) => {
+    setMode(nextMode);
+    if (source) {
+      void runSlice(source, nextMode, presetId, tileSize, fitStrategy, fillHex);
+    }
+  };
+
+  const handlePresetChange = (nextPresetId: string) => {
+    setPresetId(nextPresetId);
+    if (source) {
+      void runSlice(source, mode, nextPresetId, tileSize, fitStrategy, fillHex);
+    }
+  };
+
+  const handleTileSizeChange = (nextTileSize: number) => {
+    setTileSize(nextTileSize);
+    if (source) {
+      void runSlice(source, mode, presetId, nextTileSize, fitStrategy, fillHex);
+    }
+  };
+
+  const handleFitStrategyChange = (nextStrategy: FitStrategy) => {
+    setFitStrategy(nextStrategy);
+    if (source) {
+      void runSlice(source, mode, presetId, tileSize, nextStrategy, fillHex);
+    }
+  };
+
+  const handleFillHexChange = (nextHex: string) => {
+    setFillHex(nextHex);
+    if (source) {
+      void runSlice(source, mode, presetId, tileSize, fitStrategy, nextHex);
+    }
+  };
+
+  const handleResetFillHex = () => {
+    if (!source) return;
+    setFillHex(source.sampledHex);
+    void runSlice(
+      source,
+      mode,
+      presetId,
+      tileSize,
+      fitStrategy,
+      source.sampledHex
+    );
+  };
+
+  const handleChopSubmit = () => {
+    if (!source) {
+      fileInputRef.current?.click();
+      return;
+    }
+    void runSlice(source, mode, presetId, tileSize, fitStrategy, fillHex).then(
+      () => {
+        if (window.innerWidth < 1024) {
+          document
+            .getElementById('result-stage')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    );
+  };
+
+  const handleDownloadPiece = (piece: SlicedPiece) => {
+    triggerBlobDownload(piece.blob, piece.filename);
+  };
+
+  const handleDownloadAllZip = async () => {
+    if (!result || isDownloadingZip) return;
+    setIsDownloadingZip(true);
+    setErrorMessage(null);
+    try {
+      const zipBlob = await buildPiecesZipBlob(result.pieces);
+      triggerBlobDownload(zipBlob, `${result.archiveName}.zip`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to create ZIP archive.'
+      );
+    } finally {
+      setIsDownloadingZip(false);
+    }
+  };
+
+  const openFilePicker = () => {
+    fileInputRef.current?.click();
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#0B0B0C] text-zinc-100">
+      <TopBar onUploadClick={openFilePicker} />
+
+      <main
+        id="studio"
+        className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-6 px-6 py-8 lg:flex-row lg:items-start"
+      >
+        <ControlSidebar
+          fileInputRef={fileInputRef}
+          source={source}
+          mode={mode}
+          presetId={presetId}
+          tileSize={tileSize}
+          fitStrategy={fitStrategy}
+          fillHex={fillHex}
+          isProcessing={isProcessing}
+          onFileSelected={handleFileSelected}
+          onSampleSelected={handleSampleSelected}
+          onModeChange={handleModeChange}
+          onPresetChange={handlePresetChange}
+          onTileSizeChange={handleTileSizeChange}
+          onFitStrategyChange={handleFitStrategyChange}
+          onFillHexChange={handleFillHexChange}
+          onResetFillHex={handleResetFillHex}
+          onChopSubmit={handleChopSubmit}
+        />
+
+        <ResultStage
+          result={result}
+          isProcessing={isProcessing}
+          isDownloadingZip={isDownloadingZip}
+          errorMessage={errorMessage}
+          onDismissError={() => setErrorMessage(null)}
+          onUploadClick={openFilePicker}
+          onSampleSelected={handleSampleSelected}
+          onDownloadPiece={handleDownloadPiece}
+          onDownloadAllZip={handleDownloadAllZip}
+          onInspectPiece={(index) => setLightboxIndex(index)}
+        />
+      </main>
+
+      <GuideSection />
+
+      <footer className="border-t border-zinc-800/80 bg-[#0B0B0C]">
+        <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-6 py-5 text-xs text-zinc-500">
+          <span>Chop UI · Client-side image slicing</span>
+          <span>Exports lossless PNG tiles &amp; ZIP bundles</span>
+        </div>
+      </footer>
+
+      {result && (
+        <TileLightbox
+          result={result}
+          pieceIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+          onSelectIndex={setLightboxIndex}
+          onDownloadPiece={handleDownloadPiece}
+        />
+      )}
+    </div>
+  );
+}
+
+==== END FILE: src/App.tsx ====
+
+==== FILE: src/components/ControlSidebar.tsx ====
+import React, { useState } from 'react';
+import { ImagePlus, Scissors, RotateCcw } from 'lucide-react';
+import {
+  ChopMode,
+  FitStrategy,
+  GRID_PRESETS,
+  TILE_SIZES,
+} from '../utils/chopLogic';
+import { LoadedImageSource } from '../utils/imageProcessor';
+import { SAMPLE_ARTWORKS, SampleArtwork } from '../data/samples';
+
+interface ControlSidebarProps {
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  source: LoadedImageSource | null;
+  mode: ChopMode;
+  presetId: string;
+  tileSize: number;
+  fitStrategy: FitStrategy;
+  fillHex: string;
+  isProcessing: boolean;
+  onFileSelected: (file: File) => void;
+  onSampleSelected: (sample: SampleArtwork) => void;
+  onModeChange: (mode: ChopMode) => void;
+  onPresetChange: (presetId: string) => void;
+  onTileSizeChange: (tileSize: number) => void;
+  onFitStrategyChange: (strategy: FitStrategy) => void;
+  onFillHexChange: (hex: string) => void;
+  onResetFillHex: () => void;
+  onChopSubmit: () => void;
+}
+
+export function ControlSidebar({
+  fileInputRef,
+  source,
+  mode,
+  presetId,
+  tileSize,
+  fitStrategy,
+  fillHex,
+  isProcessing,
+  onFileSelected,
+  onSampleSelected,
+  onModeChange,
+  onPresetChange,
+  onTileSizeChange,
+  onFitStrategyChange,
+  onFillHexChange,
+  onResetFillHex,
+  onChopSubmit,
+}: ControlSidebarProps) {
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onFileSelected(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      onFileSelected(file);
+    }
+  };
+
+  return (
+    <aside className="w-full lg:w-[380px] shrink-0 space-y-6">
+      <div className="rounded-xl border border-zinc-800 bg-[#141416] p-5 space-y-5">
+        {/* Image Upload Dropzone */}
+        <div>
+          <div className="mb-2 flex items-baseline justify-between gap-2">
+            <label
+              htmlFor="chop-file-input"
+              className="text-sm font-semibold text-zinc-100"
+            >
+              Source image
+            </label>
+            {source && (
+              <span className="text-xs font-mono tabular-nums text-zinc-400">
+                {source.width} × {source.height} px
+              </span>
+            )}
+          </div>
+
+          <input
+            ref={fileInputRef}
+            id="chop-file-input"
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            className="sr-only"
+          />
+
+          <label
+            htmlFor="chop-file-input"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`group flex cursor-pointer items-center gap-3.5 rounded-lg border border-dashed p-3.5 transition-colors focus-within:ring-2 focus-within:ring-emerald-500 ${
+              isDragging
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-700 bg-[#101012] hover:border-zinc-500'
+            }`}
+          >
+            {source ? (
+              <img
+                src={source.url}
+                alt={source.name}
+                referrerPolicy="no-referrer"
+                className="h-14 w-14 shrink-0 rounded object-cover border border-zinc-800 bg-zinc-900"
+              />
+            ) : (
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-400 group-hover:text-zinc-200">
+                <ImagePlus className="h-5 w-5" aria-hidden="true" />
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-zinc-100">
+                {source ? source.name : 'Choose or drop an image'}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {source
+                  ? 'Click or drop a new file to replace'
+                  : 'PNG, JPG, WebP · Processed locally'}
+              </p>
+            </div>
+          </label>
+        </div>
+
+        {/* Mode Selector */}
+        <div>
+          <span
+            id="chop-mode-label"
+            className="mb-2 block text-sm font-semibold text-zinc-100"
+          >
+            Slicing mode
+          </span>
+          <div
+            role="group"
+            aria-labelledby="chop-mode-label"
+            className="grid grid-cols-2 gap-1 rounded-lg bg-[#0E0E10] p-1 border border-zinc-800"
+          >
+            <button
+              type="button"
+              onClick={() => onModeChange('grid')}
+              aria-pressed={mode === 'grid'}
+              className={`min-h-[40px] rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                mode === 'grid'
+                  ? 'bg-zinc-100 text-zinc-950'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              Profile grid (3:4)
+            </button>
+            <button
+              type="button"
+              onClick={() => onModeChange('carousel')}
+              aria-pressed={mode === 'carousel'}
+              className={`min-h-[40px] rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                mode === 'carousel'
+                  ? 'bg-zinc-100 text-zinc-950'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              Carousel (1:1)
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs text-zinc-400">
+            {mode === 'grid'
+              ? 'Portrait 3:4 tiles · Post 09 first so 01 sits top-left.'
+              : 'Square 1:1 tiles · Post 01 first through last.'}
+          </p>
+        </div>
+
+        {/* Grid Preset & Tile Size */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="grid-preset-select"
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
+              Grid layout
+            </label>
+            <select
+              id="grid-preset-select"
+              value={presetId}
+              onChange={(e) => onPresetChange(e.target.value)}
+              className="min-h-[40px] w-full rounded-lg border border-zinc-700 bg-[#101012] px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            >
+              {GRID_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="tile-size-select"
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
+              Tile width
+            </label>
+            <select
+              id="tile-size-select"
+              value={tileSize}
+              onChange={(e) => onTileSizeChange(Number(e.target.value))}
+              className="min-h-[40px] w-full rounded-lg border border-zinc-700 bg-[#101012] px-3 py-2 text-sm text-zinc-100 tabular-nums focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            >
+              {TILE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size} px
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Fit & Edge Padding */}
+        <div className="space-y-2.5 border-t border-zinc-800/80 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              id="fit-strategy-label"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Canvas framing
+            </span>
+            <span className="text-xs text-zinc-500">
+              {fitStrategy === 'smart-pad' ? 'Preserves full width' : 'Fills all tiles'}
+            </span>
+          </div>
+
+          <div
+            role="group"
+            aria-labelledby="fit-strategy-label"
+            className="grid grid-cols-2 gap-1 rounded-lg bg-[#0E0E10] p-1 border border-zinc-800"
+          >
+            <button
+              type="button"
+              onClick={() => onFitStrategyChange('smart-pad')}
+              aria-pressed={fitStrategy === 'smart-pad'}
+              className={`min-h-[38px] rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                fitStrategy === 'smart-pad'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              Smart pad (0,0)
+            </button>
+            <button
+              type="button"
+              onClick={() => onFitStrategyChange('cover')}
+              aria-pressed={fitStrategy === 'cover'}
+              className={`min-h-[38px] rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                fitStrategy === 'cover'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              Center crop
+            </button>
+          </div>
+
+          {fitStrategy === 'smart-pad' && (
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <label
+                htmlFor="edge-fill-color"
+                className="text-xs text-zinc-400"
+              >
+                Padding color
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="edge-fill-color"
+                  type="color"
+                  value={fillHex}
+                  onChange={(e) => onFillHexChange(e.target.value)}
+                  aria-label="Padding fill color"
+                  className="h-7 w-7 cursor-pointer rounded border border-zinc-700 bg-transparent p-0"
+                />
+                <span className="font-mono text-xs uppercase tabular-nums text-zinc-300">
+                  {fillHex}
+                </span>
+                {source && fillHex.toLowerCase() !== source.sampledHex.toLowerCase() && (
+                  <button
+                    type="button"
+                    onClick={onResetFillHex}
+                    title="Reset to top-left pixel color"
+                    aria-label="Reset padding color to sampled top-left pixel"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    Auto
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Primary Action */}
+        <button
+          type="button"
+          onClick={onChopSubmit}
+          disabled={!source || isProcessing}
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
+          <Scissors className="h-4 w-4" aria-hidden="true" />
+          {isProcessing ? 'Slicing image...' : 'Chop image'}
+        </button>
+      </div>
+
+      {/* Quick Sample Artworks */}
+      <section
+        id="samples"
+        aria-labelledby="samples-heading"
+        className="rounded-xl border border-zinc-800 bg-[#141416] p-5"
+      >
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h2 id="samples-heading" className="text-sm font-semibold text-zinc-100">
+            Sample artworks
+          </h2>
+          <span className="text-xs text-zinc-400">One-click test</span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          {SAMPLE_ARTWORKS.map((sample) => {
+            const isActive = source?.name === sample.filename;
+            return (
+              <button
+                key={sample.id}
+                type="button"
+                onClick={() => onSampleSelected(sample)}
+                aria-label={`Load sample ${sample.title} (${sample.aspectLabel})`}
+                aria-pressed={isActive}
+                className={`group text-left rounded-lg border p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                  isActive
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-zinc-800 bg-[#101012] hover:border-zinc-600'
+                }`}
+              >
+                <div className="aspect-square w-full overflow-hidden rounded bg-zinc-900">
+                  <img
+                    src={sample.url}
+                    alt={sample.title}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  />
+                </div>
+                <p className="mt-1.5 truncate text-xs font-medium text-zinc-200">
+                  {sample.title}
+                </p>
+                <p className="truncate text-[11px] text-zinc-400">
+                  {sample.aspectLabel}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    </aside>
+  );
+}
+
+==== END FILE: src/components/ControlSidebar.tsx ====
+
+==== FILE: src/components/GuideSection.tsx ====
+import React from 'react';
+
+export function GuideSection() {
+  return (
+    <section
+      aria-label="Slicing formats and posting order"
+      className="mx-auto max-w-[1360px] px-6 py-12 border-t border-zinc-800/80"
+    >
+      <div className="grid gap-8 md:grid-cols-3">
+        <article id="post-order" className="space-y-2">
+          <h2 className="text-base font-semibold text-zinc-100">
+            01. Profile grid posting order
+          </h2>
+          <p className="text-sm leading-relaxed text-zinc-400">
+            Instagram adds new posts to the top-left of your profile. When slicing in Profile grid (3:4) mode, upload{' '}
+            <span className="font-mono text-zinc-200">piece_09.png</span> first and work backward to{' '}
+            <span className="font-mono text-zinc-200">piece_01.png</span> so the full composition aligns.
+          </p>
+        </article>
+
+        <article id="formats" className="space-y-2">
+          <h2 className="text-base font-semibold text-zinc-100">
+            02. Seamless carousel slides
+          </h2>
+          <p className="text-sm leading-relaxed text-zinc-400">
+            Carousel mode exports crisp{' '}
+            <span className="font-mono tabular-nums text-zinc-200">1080 × 1080</span>{' '}
+            square tiles sequenced{' '}
+            <span className="font-mono text-zinc-200">01 → 09</span>{' '}
+            left to right. Select them in order in a single multi-image post for edge-to-edge swipeable panoramas.
+          </p>
+        </article>
+
+        <article className="space-y-2">
+          <h2 className="text-base font-semibold text-zinc-100">
+            03. Smart edge padding
+          </h2>
+          <p className="text-sm leading-relaxed text-zinc-400">
+            Wide artwork is never clipped on the sides. Chop UI samples the top-left pixel{' '}
+            <span className="font-mono text-zinc-200">(0, 0)</span>{' '}
+            and fills vertical margins seamlessly, or lets you switch to Center crop anytime.
+          </p>
+        </article>
+      </div>
+    </section>
+  );
+}
+
+==== END FILE: src/components/GuideSection.tsx ====
+
+==== FILE: src/components/ResultStage.tsx ====
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  Download,
+  Expand,
+  Grid3X3,
+  Layers,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  formatPieceNumber,
+  getPostStepNumber,
+  getPostingInstruction,
+} from '../utils/chopLogic';
+import { ChopResult, SlicedPiece } from '../utils/imageProcessor';
+import { SAMPLE_ARTWORKS, SampleArtwork } from '../data/samples';
+
+interface ResultStageProps {
+  result: ChopResult | null;
+  isProcessing: boolean;
+  isDownloadingZip: boolean;
+  errorMessage: string | null;
+  onDismissError: () => void;
+  onUploadClick: () => void;
+  onSampleSelected: (sample: SampleArtwork) => void;
+  onDownloadPiece: (piece: SlicedPiece) => void;
+  onDownloadAllZip: () => void;
+  onInspectPiece: (index: number) => void;
+}
+
+export function ResultStage({
+  result,
+  isProcessing,
+  isDownloadingZip,
+  errorMessage,
+  onDismissError,
+  onUploadClick,
+  onSampleSelected,
+  onDownloadPiece,
+  onDownloadAllZip,
+  onInspectPiece,
+}: ResultStageProps) {
+  const [activeTab, setActiveTab] = useState<'tiles' | 'overlay'>('tiles');
+
+  return (
+    <div id="result-stage" className="min-w-0 flex-1 space-y-5">
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-950/40 px-4 py-3 text-sm text-red-200"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" aria-hidden="true" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onDismissError}
+            aria-label="Dismiss error"
+            className="rounded p-1 text-red-300 hover:bg-red-900/50 hover:text-white"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {!result && !isProcessing && (
+        <section
+          aria-label="Getting started"
+          className="flex min-h-[540px] flex-col items-center justify-center rounded-xl border border-zinc-800 bg-[#141416] px-6 py-12 text-center"
+        >
+          <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-800 bg-[#101012] text-zinc-300">
+            <Grid3X3 className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="max-w-md text-2xl font-bold tracking-tight text-zinc-100 [text-wrap:balance]">
+            Slice any image into a seamless Instagram grid
+          </h1>
+          <p className="mt-2.5 max-w-md text-sm leading-relaxed text-zinc-400">
+            Upload a photograph or pick a sample below. Wide images are padded automatically using their top-left corner color so no artwork gets lost.
+          </p>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onUploadClick}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              Upload Image
+            </button>
+            <button
+              type="button"
+              onClick={() => onSampleSelected(SAMPLE_ARTWORKS[0])}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-700 bg-[#101012] px-5 py-2.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
+              Try {SAMPLE_ARTWORKS[0].title}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {isProcessing && !result && (
+        <section
+          aria-busy="true"
+          aria-label="Slicing image"
+          className="flex min-h-[540px] flex-col items-center justify-center rounded-xl border border-zinc-800 bg-[#141416] p-8 text-center"
+        >
+          <p className="text-sm font-medium text-zinc-200">
+            Slicing high-resolution PNG pieces...
+          </p>
+        </section>
+      )}
+
+      {result && (
+        <section
+          aria-label="Sliced output"
+          aria-busy={isProcessing}
+          className="rounded-xl border border-zinc-800 bg-[#141416] p-5 sm:p-6 space-y-5"
+        >
+          {/* Result Summary & ZIP CTA */}
+          <div className="flex flex-col gap-4 border-b border-zinc-800/80 pb-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-zinc-100 tabular-nums">
+                Done: {result.tileW}×{result.tileH} per piece
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                <span>{result.pieces.length} PNG pieces</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {result.canvasW} × {result.canvasH} px master
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {result.fitKind === 'pad'
+                    ? `Smart padded (${result.fillHex})`
+                    : result.fitKind === 'crop'
+                    ? 'Center cropped'
+                    : 'Exact aspect fit'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onDownloadAllZip}
+              disabled={isDownloadingZip}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {isDownloadingZip ? 'Packing ZIP...' : 'Download all as ZIP'}
+            </button>
+          </div>
+
+          {/* Post Order & View Switcher */}
+          <div className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-[#101012] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p
+                data-testid="post-order-sequence"
+                className="font-mono text-sm font-medium tracking-wide text-emerald-400 tabular-nums"
+              >
+                {result.postOrder.map((n) => formatPieceNumber(n)).join(' → ')}
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">
+                {getPostingInstruction(result.mode, result.pieces.length)}
+              </p>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Preview mode"
+              className="inline-flex self-start rounded-lg border border-zinc-800 bg-[#141416] p-1 shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'tiles'}
+                onClick={() => setActiveTab('tiles')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                  activeTab === 'tiles'
+                    ? 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                <Grid3X3 className="h-3.5 w-3.5" aria-hidden="true" />
+                Sliced grid
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'overlay'}
+                onClick={() => setActiveTab('overlay')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                  activeTab === 'overlay'
+                    ? 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                Source fit
+              </button>
+            </div>
+          </div>
+
+          {/* Active Tab View */}
+          {activeTab === 'tiles' ? (
+            <div
+              data-testid="sliced-tiles-grid"
+              style={{
+                gridTemplateColumns: `repeat(${result.cols}, minmax(0, 1fr))`,
+              }}
+              className="mx-auto grid max-w-[520px] gap-2"
+            >
+              {result.pieces.map((piece, idx) => {
+                const postStep = getPostStepNumber(
+                  result.mode,
+                  piece.index,
+                  result.pieces.length
+                );
+                return (
+                  <article
+                    key={piece.filename}
+                    className="group rounded-lg border border-zinc-800 bg-[#101012] p-1.5 transition-colors hover:border-zinc-700"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onInspectPiece(idx)}
+                      aria-label={`Inspect piece ${piece.label}`}
+                      className={`relative block w-full overflow-hidden rounded bg-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                        result.mode === 'grid' ? 'aspect-[3/4]' : 'aspect-square'
+                      }`}
+                    >
+                      <img
+                        src={piece.url}
+                        alt={`Piece ${piece.label} (${piece.width} by ${piece.height})`}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute left-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs font-semibold text-white tabular-nums">
+                        {piece.label}
+                      </span>
+                      <span className="absolute right-1.5 top-1.5 rounded bg-black/75 p-1 text-zinc-200 opacity-0 transition-opacity group-hover:opacity-100">
+                        <Expand className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                    </button>
+
+                    <div className="mt-1.5 flex items-center justify-between gap-2 px-1 py-0.5">
+                      <span className="text-xs text-zinc-400 tabular-nums">
+                        Post #{postStep}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onDownloadPiece(piece)}
+                        aria-label={`Save ${piece.filename}`}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-emerald-400 transition-colors hover:bg-emerald-500/10 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      >
+                        <Download className="h-3 w-3" aria-hidden="true" />
+                        Save
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mx-auto max-w-[520px]">
+              <div className="relative overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+                <img
+                  src={result.previewUrl}
+                  alt="Master canvas with cut-line overlay"
+                  referrerPolicy="no-referrer"
+                  className="block w-full h-auto"
+                />
+                {/* Hairline Cut Grid Overlay */}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    gridTemplateColumns: `repeat(${result.cols}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${result.rows}, minmax(0, 1fr))`,
+                  }}
+                  className="pointer-events-none absolute inset-0 grid"
+                >
+                  {result.pieces.map((piece) => (
+                    <div
+                      key={piece.filename}
+                      className="relative border border-emerald-400/50"
+                    >
+                      <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs font-semibold text-white tabular-nums">
+                        {piece.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <p className="mt-2.5 text-center text-xs text-zinc-400">
+                Master canvas ({result.canvasW} × {result.canvasH} px) showing exact cut boundaries.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+==== END FILE: src/components/ResultStage.tsx ====
+
+==== FILE: src/components/TileLightbox.tsx ====
+import React, { useEffect } from 'react';
+import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
+import { getPostStepNumber } from '../utils/chopLogic';
+import { ChopResult, SlicedPiece } from '../utils/imageProcessor';
+
+interface TileLightboxProps {
+  result: ChopResult;
+  pieceIndex: number | null;
+  onClose: () => void;
+  onSelectIndex: (index: number) => void;
+  onDownloadPiece: (piece: SlicedPiece) => void;
+}
+
+export function TileLightbox({
+  result,
+  pieceIndex,
+  onClose,
+  onSelectIndex,
+  onDownloadPiece,
+}: TileLightboxProps) {
+  const isOpen = pieceIndex !== null && pieceIndex >= 0 && pieceIndex < result.pieces.length;
+
+  useEffect(() => {
+    if (!isOpen || pieceIndex === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowLeft') {
+        onSelectIndex((pieceIndex - 1 + result.pieces.length) % result.pieces.length);
+      } else if (e.key === 'ArrowRight') {
+        onSelectIndex((pieceIndex + 1) % result.pieces.length);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, pieceIndex, result.pieces.length, onClose, onSelectIndex]);
+
+  if (!isOpen || pieceIndex === null) return null;
+
+  const piece = result.pieces[pieceIndex];
+  const postStep = getPostStepNumber(result.mode, piece.index, result.pieces.length);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="lightbox-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-xl rounded-xl border border-zinc-800 bg-[#141416] p-5 space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2
+              id="lightbox-title"
+              className="text-base font-semibold text-zinc-100 font-mono tabular-nums"
+            >
+              {piece.filename}
+            </h2>
+            <p className="text-xs text-zinc-400 tabular-nums">
+              Piece {piece.label} · Post #{postStep} · {piece.width} × {piece.height} px
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close preview"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex max-h-[65vh] items-center justify-center overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 p-2">
+          <img
+            src={piece.url}
+            alt={`Full preview of ${piece.filename}`}
+            referrerPolicy="no-referrer"
+            className="max-h-[60vh] w-auto rounded object-contain"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onSelectIndex(
+                  (pieceIndex - 1 + result.pieces.length) % result.pieces.length
+                )
+              }
+              aria-label="Previous piece"
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              Prev
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onSelectIndex((pieceIndex + 1) % result.pieces.length)
+              }
+              aria-label="Next piece"
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onDownloadPiece(piece)}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Save {piece.filename}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+==== END FILE: src/components/TileLightbox.tsx ====
+
+==== FILE: src/components/TopBar.tsx ====
+import React from 'react';
+import { Upload } from 'lucide-react';
+
+interface TopBarProps {
+  onUploadClick: () => void;
+}
+
+export function TopBar({ onUploadClick }: TopBarProps) {
+  return (
+    <header className="border-b border-zinc-800/80 bg-[#0B0B0C]">
+      <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-8 px-6 py-4">
+        <a
+          href="#studio"
+          className="text-lg font-bold tracking-tight text-zinc-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded"
+        >
+          Chop UI
+        </a>
+
+        <nav
+          aria-label="Primary"
+          className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-400"
+        >
+          <a
+            href="#studio"
+            className="hover:text-zinc-100 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            Studio
+          </a>
+          <a
+            href="#samples"
+            className="hover:text-zinc-100 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            Samples
+          </a>
+          <a
+            href="#post-order"
+            className="hover:text-zinc-100 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            Post Order
+          </a>
+          <a
+            href="#formats"
+            className="hover:text-zinc-100 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            Formats
+          </a>
+        </nav>
+
+        <button
+          type="button"
+          onClick={onUploadClick}
+          className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
+          <Upload className="h-4 w-4" aria-hidden="true" />
+          Upload Image
+        </button>
+      </div>
+    </header>
+  );
+}
+
+==== END FILE: src/components/TopBar.tsx ====
+
+==== FILE: src/data/samples.ts ====
+export interface SampleArtwork {
+  id: string;
+  title: string;
+  aspectLabel: string;
+  filename: string;
+  url: string;
+}
+
+export const SAMPLE_ARTWORKS: readonly SampleArtwork[] = [
+  {
+    id: 'arch-wide',
+    title: 'Concrete',
+    aspectLabel: '16:9 wide',
+    filename: 'twilight_concrete.jpg',
+    url: '/src/assets/images/concrete-wide.jpg',
+  },
+  {
+    id: 'studio-poster',
+    title: 'Terracotta',
+    aspectLabel: '4:3 studio',
+    filename: 'terracotta_vessels.jpg',
+    url: '/src/assets/images/terracotta-studio.jpg',
+  },
+  {
+    id: 'botanical-portrait',
+    title: 'Monstera',
+    aspectLabel: '3:4 portrait',
+    filename: 'monstera_study.jpg',
+    url: '/src/assets/images/monstera-portrait.jpg',
+  },
+] as const;
+
+==== END FILE: src/data/samples.ts ====
+
+==== FILE: src/index.css ====
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #0b0b0c;
+    color: #f4f4f5;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+==== END FILE: src/index.css ====
+
+==== FILE: src/main.tsx ====
+import {createRoot} from 'react-dom/client';
+import App from './App.tsx';
+import './index.css';
+
+createRoot(document.getElementById('root')!).render(<App />);
+
+==== END FILE: src/main.tsx ====
+
+==== FILE: src/utils/chopLogic.test.ts ====
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildArchiveName,
+  computeCanvasLayout,
+  computeTileCropRects,
+  formatPieceFilename,
+  formatPieceNumber,
+  getPostOrder,
+  getPostStepNumber,
+  getPostingInstruction,
+  getTileDimensions,
+  rgbToHex,
+  sanitizeStem,
+} from './chopLogic';
+
+test('getTileDimensions produces 3:4 for grid and 1:1 for carousel', () => {
+  assert.deepEqual(getTileDimensions('grid', 1080), { tileW: 1080, tileH: 1440 });
+  assert.deepEqual(getTileDimensions('carousel', 1080), { tileW: 1080, tileH: 1080 });
+  assert.deepEqual(getTileDimensions('grid', 720), { tileW: 720, tileH: 960 });
+});
+
+test('computeCanvasLayout pads wide images vertically in smart-pad mode', () => {
+  const layout = computeCanvasLayout(1920, 1080, 3, 3, 1080, 1440, 'smart-pad');
+  assert.equal(layout.canvasW, 3240);
+  assert.equal(layout.canvasH, 4320);
+  assert.equal(layout.scaledW, 3240);
+  assert.equal(layout.scaledH, 1823);
+  assert.equal(layout.fitKind, 'pad');
+  assert.equal(layout.cropTop, 0);
+  assert.equal(layout.pasteX, 0);
+  assert.equal(layout.pasteY, 1248);
+});
+
+test('computeCanvasLayout crops tall images vertically in smart-pad mode', () => {
+  const layout = computeCanvasLayout(1000, 3000, 3, 3, 1080, 1440, 'smart-pad');
+  assert.equal(layout.canvasW, 3240);
+  assert.equal(layout.canvasH, 4320);
+  assert.equal(layout.scaledH, 9720);
+  assert.equal(layout.fitKind, 'crop');
+  assert.equal(layout.cropTop, 2700);
+  assert.equal(layout.pasteY, -2700);
+});
+
+test('computeCanvasLayout matches exact aspect fit without padding or cropping', () => {
+  const layout = computeCanvasLayout(3000, 4000, 3, 3, 1080, 1440, 'smart-pad');
+  assert.equal(layout.fitKind, 'exact');
+  assert.equal(layout.pasteY, 0);
+  assert.equal(layout.cropTop, 0);
+});
+
+test('computeCanvasLayout cover strategy scales to fill canvas on wide images', () => {
+  const layout = computeCanvasLayout(1920, 1080, 3, 3, 1080, 1440, 'cover');
+  assert.equal(layout.fitKind, 'crop');
+  assert.equal(layout.scaledH, 4320);
+  assert.equal(layout.scaledW, 7680);
+  assert.equal(layout.pasteX, -2220);
+  assert.equal(layout.pasteY, 0);
+});
+
+test('getPostOrder and getPostStepNumber reflect Instagram upload sequence', () => {
+  assert.deepEqual(getPostOrder('grid', 9), [9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.deepEqual(getPostOrder('carousel', 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(getPostStepNumber('grid', 9, 9), 1);
+  assert.equal(getPostStepNumber('grid', 1, 9), 9);
+  assert.equal(getPostStepNumber('carousel', 1, 9), 1);
+  assert.equal(getPostStepNumber('carousel', 9, 9), 9);
+});
+
+test('formatting, filenames, and sanitization match chop_web.py', () => {
+  assert.equal(formatPieceNumber(1), '01');
+  assert.equal(formatPieceNumber(9), '09');
+  assert.equal(formatPieceFilename(4), 'piece_04.png');
+  assert.equal(sanitizeStem('my cool photo (final).jpg'), 'my_cool_photo__final_');
+  assert.equal(sanitizeStem('.png'), '_png');
+  assert.equal(buildArchiveName('sunset beach.png', 'grid', 1700000000), 'sunset_beach_1700000000_grid');
+  assert.equal(rgbToHex(18, 18, 18), '#121212');
+  assert.equal(getPostingInstruction('grid', 9), 'Post the newest first: 09 first, 01 last.');
+  assert.equal(getPostingInstruction('carousel', 9), 'Post in order: 01 first, 09 last.');
+});
+
+test('computeTileCropRects generates row-major tile rects', () => {
+  const rects = computeTileCropRects(3, 2, 1080, 1440);
+  assert.equal(rects.length, 6);
+  assert.deepEqual(rects[0], {
+    index: 1,
+    row: 0,
+    col: 0,
+    x: 0,
+    y: 0,
+    width: 1080,
+    height: 1440,
+    label: '01',
+    filename: 'piece_01.png',
+  });
+  assert.deepEqual(rects[5], {
+    index: 6,
+    row: 1,
+    col: 2,
+    x: 2160,
+    y: 1440,
+    width: 1080,
+    height: 1440,
+    label: '06',
+    filename: 'piece_06.png',
+  });
+});
+
+==== END FILE: src/utils/chopLogic.test.ts ====
+
+==== FILE: src/utils/chopLogic.ts ====
+export type ChopMode = 'grid' | 'carousel';
+export type FitStrategy = 'smart-pad' | 'cover';
+
+export interface GridPreset {
+  id: string;
+  label: string;
+  cols: number;
+  rows: number;
+}
+
+export const GRID_PRESETS: readonly GridPreset[] = [
+  { id: '3x3', label: '3 × 3 (9 pieces)', cols: 3, rows: 3 },
+  { id: '3x2', label: '3 × 2 (6 pieces)', cols: 3, rows: 2 },
+  { id: '3x1', label: '3 × 1 (3 pieces)', cols: 3, rows: 1 },
+  { id: '2x2', label: '2 × 2 (4 pieces)', cols: 2, rows: 2 },
+] as const;
+
+export const TILE_SIZES = [1080, 720] as const;
+
+export interface TileDimensions {
+  tileW: number;
+  tileH: number;
+}
+
+export interface CanvasLayout {
+  canvasW: number;
+  canvasH: number;
+  scaledW: number;
+  scaledH: number;
+  fitKind: 'crop' | 'pad' | 'exact';
+  cropTop: number;
+  pasteX: number;
+  pasteY: number;
+}
+
+export interface TileCropRect {
+  index: number;
+  row: number;
+  col: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+  filename: string;
+}
+
+export function getTileDimensions(mode: ChopMode, tileSize = 1080): TileDimensions {
+  if (mode === 'carousel') {
+    return { tileW: tileSize, tileH: tileSize };
+  }
+  return { tileW: tileSize, tileH: Math.floor((tileSize * 4) / 3) };
+}
+
+export function computeCanvasLayout(
+  srcWidth: number,
+  srcHeight: number,
+  cols: number,
+  rows: number,
+  tileW: number,
+  tileH: number,
+  fitStrategy: FitStrategy = 'smart-pad'
+): CanvasLayout {
+  if (srcWidth <= 0 || srcHeight <= 0) {
+    throw new Error('Source image dimensions must be positive');
+  }
+  if (cols <= 0 || rows <= 0 || tileW <= 0 || tileH <= 0) {
+    throw new Error('Grid and tile dimensions must be positive');
+  }
+
+  const canvasW = cols * tileW;
+  const canvasH = rows * tileH;
+
+  if (fitStrategy === 'cover') {
+    const scale = Math.max(canvasW / srcWidth, canvasH / srcHeight);
+    const scaledW = Math.round(srcWidth * scale);
+    const scaledH = Math.round(srcHeight * scale);
+    const pasteX = Math.floor((canvasW - scaledW) / 2);
+    const pasteY = Math.floor((canvasH - scaledH) / 2);
+    const fitKind = scaledW === canvasW && scaledH === canvasH ? 'exact' : 'crop';
+    return {
+      canvasW,
+      canvasH,
+      scaledW,
+      scaledH,
+      fitKind,
+      cropTop: pasteY < 0 ? -pasteY : 0,
+      pasteX,
+      pasteY,
+    };
+  }
+
+  // Exact parity with chop_web.py build_canvas()
+  const scale = canvasW / srcWidth;
+  const scaledW = canvasW;
+  const scaledH = Math.round(srcHeight * scale);
+
+  if (scaledH > canvasH) {
+    const cropTop = Math.floor((scaledH - canvasH) / 2);
+    return {
+      canvasW,
+      canvasH,
+      scaledW,
+      scaledH,
+      fitKind: 'crop',
+      cropTop,
+      pasteX: 0,
+      pasteY: -cropTop,
+    };
+  }
+
+  const pasteY = Math.floor((canvasH - scaledH) / 2);
+  return {
+    canvasW,
+    canvasH,
+    scaledW,
+    scaledH,
+    fitKind: scaledH === canvasH ? 'exact' : 'pad',
+    cropTop: 0,
+    pasteX: 0,
+    pasteY,
+  };
+}
+
+export function formatPieceNumber(index: number): string {
+  return String(index).padStart(2, '0');
+}
+
+export function formatPieceFilename(index: number): string {
+  return `piece_${formatPieceNumber(index)}.png`;
+}
+
+export function getPostOrder(mode: ChopMode, count: number): number[] {
+  if (count <= 0) return [];
+  if (mode === 'carousel') {
+    return Array.from({ length: count }, (_, i) => i + 1);
+  }
+  return Array.from({ length: count }, (_, i) => count - i);
+}
+
+export function getPostStepNumber(mode: ChopMode, pieceIndex: number, count: number): number {
+  if (mode === 'carousel') {
+    return pieceIndex;
+  }
+  return count - pieceIndex + 1;
+}
+
+export function getPostingInstruction(mode: ChopMode, count: number): string {
+  const lastLabel = formatPieceNumber(count);
+  if (mode === 'grid') {
+    return `Post the newest first: ${lastLabel} first, 01 last.`;
+  }
+  return `Post in order: 01 first, ${lastLabel} last.`;
+}
+
+export function sanitizeStem(filename: string): string {
+  const base = filename.split(/[\\/]/).pop() ?? '';
+  const dotIdx = base.lastIndexOf('.');
+  const rawStem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+  const cleaned = rawStem.replace(/[^A-Za-z0-9_-]/g, '_');
+  return cleaned || 'image';
+}
+
+export function buildArchiveName(
+  filename: string,
+  mode: ChopMode,
+  timestampSec = Math.floor(Date.now() / 1000)
+): string {
+  return `${sanitizeStem(filename)}_${timestampSec}_${mode}`;
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  const toHex = (n: number) => clamp(n).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+export function computeTileCropRects(
+  cols: number,
+  rows: number,
+  tileW: number,
+  tileH: number
+): TileCropRect[] {
+  const rects: TileCropRect[] = [];
+  let index = 1;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      rects.push({
+        index,
+        row: r,
+        col: c,
+        x: c * tileW,
+        y: r * tileH,
+        width: tileW,
+        height: tileH,
+        label: formatPieceNumber(index),
+        filename: formatPieceFilename(index),
+      });
+      index += 1;
+    }
+  }
+  return rects;
+}
+
+==== END FILE: src/utils/chopLogic.ts ====
+
+==== FILE: src/utils/imageProcessor.ts ====
+import JSZip from 'jszip';
+import {
+  ChopMode,
+  FitStrategy,
+  buildArchiveName,
+  computeCanvasLayout,
+  computeTileCropRects,
+  getPostOrder,
+  getTileDimensions,
+  rgbToHex,
+} from './chopLogic';
+
+export interface LoadedImageSource {
+  name: string;
+  url: string;
+  width: number;
+  height: number;
+  sampledHex: string;
+  element: HTMLImageElement;
+  revokeOnCleanup: boolean;
+}
+
+export interface SlicedPiece {
+  index: number;
+  row: number;
+  col: number;
+  label: string;
+  filename: string;
+  width: number;
+  height: number;
+  blob: Blob;
+  url: string;
+}
+
+export interface ChopResult {
+  archiveName: string;
+  mode: ChopMode;
+  cols: number;
+  rows: number;
+  tileW: number;
+  tileH: number;
+  canvasW: number;
+  canvasH: number;
+  fitKind: 'crop' | 'pad' | 'exact';
+  fillHex: string;
+  postOrder: number[];
+  previewUrl: string;
+  pieces: SlicedPiece[];
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode image file.'));
+    img.src = src;
+  });
+}
+
+function sampleTopLeftHex(img: HTMLImageElement): string {
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = 1;
+  sampleCanvas.height = 1;
+  const ctx = sampleCanvas.getContext('2d');
+  if (!ctx) return '#121212';
+  ctx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+  const pixel = ctx.getImageData(0, 0, 1, 1).data;
+  return rgbToHex(pixel[0], pixel[1], pixel[2]);
+}
+
+export async function loadImageFromFile(file: File): Promise<LoadedImageSource> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (PNG, JPG, WebP, or GIF).');
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const element = await loadImageElement(objectUrl);
+    const sampledHex = sampleTopLeftHex(element);
+    return {
+      name: file.name || 'uploaded_image.png',
+      url: objectUrl,
+      width: element.naturalWidth,
+      height: element.naturalHeight,
+      sampledHex,
+      element,
+      revokeOnCleanup: true,
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+}
+
+export async function loadImageFromUrl(url: string, name: string): Promise<LoadedImageSource> {
+  const element = await loadImageElement(url);
+  const sampledHex = sampleTopLeftHex(element);
+  return {
+    name,
+    url,
+    width: element.naturalWidth,
+    height: element.naturalHeight,
+    sampledHex,
+    element,
+    revokeOnCleanup: false,
+  };
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('Failed to encode PNG tile.'));
+        return;
+      }
+      resolve(blob);
+    }, 'image/png');
+  });
+}
+
+export interface ChopOptions {
+  mode: ChopMode;
+  cols: number;
+  rows: number;
+  tileSize: number;
+  fitStrategy: FitStrategy;
+  fillHex: string;
+}
+
+export async function sliceImageSource(
+  source: LoadedImageSource,
+  options: ChopOptions
+): Promise<ChopResult> {
+  const { mode, cols, rows, tileSize, fitStrategy, fillHex } = options;
+  const { tileW, tileH } = getTileDimensions(mode, tileSize);
+  const layout = computeCanvasLayout(
+    source.width,
+    source.height,
+    cols,
+    rows,
+    tileW,
+    tileH,
+    fitStrategy
+  );
+
+  // Build master canvas at full target resolution
+  const masterCanvas = document.createElement('canvas');
+  masterCanvas.width = layout.canvasW;
+  masterCanvas.height = layout.canvasH;
+  const masterCtx = masterCanvas.getContext('2d');
+  if (!masterCtx) {
+    throw new Error('Canvas 2D context is unavailable.');
+  }
+
+  masterCtx.fillStyle = fillHex;
+  masterCtx.fillRect(0, 0, layout.canvasW, layout.canvasH);
+  masterCtx.imageSmoothingEnabled = true;
+  masterCtx.imageSmoothingQuality = 'high';
+  masterCtx.drawImage(
+    source.element,
+    layout.pasteX,
+    layout.pasteY,
+    layout.scaledW,
+    layout.scaledH
+  );
+
+  // Build scaled preview image for Source Fit overlay inspection
+  const previewMaxW = 900;
+  const previewScale = Math.min(1, previewMaxW / layout.canvasW);
+  const previewCanvas = document.createElement('canvas');
+  previewCanvas.width = Math.round(layout.canvasW * previewScale);
+  previewCanvas.height = Math.round(layout.canvasH * previewScale);
+  const previewCtx = previewCanvas.getContext('2d');
+  if (!previewCtx) {
+    throw new Error('Preview canvas context is unavailable.');
+  }
+  previewCtx.imageSmoothingEnabled = true;
+  previewCtx.imageSmoothingQuality = 'high';
+  previewCtx.drawImage(masterCanvas, 0, 0, previewCanvas.width, previewCanvas.height);
+  const previewBlob = await canvasToBlob(previewCanvas);
+  const previewUrl = URL.createObjectURL(previewBlob);
+
+  // Slice individual tiles
+  const rects = computeTileCropRects(cols, rows, tileW, tileH);
+  const tileCanvas = document.createElement('canvas');
+  tileCanvas.width = tileW;
+  tileCanvas.height = tileH;
+  const tileCtx = tileCanvas.getContext('2d');
+  if (!tileCtx) {
+    URL.revokeObjectURL(previewUrl);
+    throw new Error('Tile canvas context is unavailable.');
+  }
+
+  const pieces: SlicedPiece[] = [];
+  try {
+    for (const rect of rects) {
+      tileCtx.clearRect(0, 0, tileW, tileH);
+      tileCtx.drawImage(
+        masterCanvas,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        0,
+        0,
+        rect.width,
+        rect.height
+      );
+      const blob = await canvasToBlob(tileCanvas);
+      const url = URL.createObjectURL(blob);
+      pieces.push({
+        index: rect.index,
+        row: rect.row,
+        col: rect.col,
+        label: rect.label,
+        filename: rect.filename,
+        width: rect.width,
+        height: rect.height,
+        blob,
+        url,
+      });
+    }
+  } catch (err) {
+    URL.revokeObjectURL(previewUrl);
+    for (const piece of pieces) {
+      URL.revokeObjectURL(piece.url);
+    }
+    throw err;
+  }
+
+  return {
+    archiveName: buildArchiveName(source.name, mode),
+    mode,
+    cols,
+    rows,
+    tileW,
+    tileH,
+    canvasW: layout.canvasW,
+    canvasH: layout.canvasH,
+    fitKind: layout.fitKind,
+    fillHex,
+    postOrder: getPostOrder(mode, pieces.length),
+    previewUrl,
+    pieces,
+  };
+}
+
+export function revokeChopResult(result: ChopResult | null) {
+  if (!result) return;
+  URL.revokeObjectURL(result.previewUrl);
+  for (const piece of result.pieces) {
+    URL.revokeObjectURL(piece.url);
+  }
+}
+
+export async function buildPiecesZipBlob(pieces: SlicedPiece[]): Promise<Blob> {
+  const zip = new JSZip();
+  for (const piece of pieces) {
+    zip.file(piece.filename, piece.blob);
+  }
+  return zip.generateAsync({ type: 'blob' });
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+==== END FILE: src/utils/imageProcessor.ts ====
+
+==== FILE: tsconfig.json ====
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "noEmit": true
+  },
+  "exclude": ["dist"]
+}
+
+==== END FILE: tsconfig.json ====
+
+==== FILE: vite.config.ts ====
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig} from 'vite';
+
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+    // Copies src/assets into dist/ so the root-relative sample image URLs
+    // ("/src/assets/images/...") still resolve in production builds.
+    {
+      name: 'copy-unbundled-src-assets',
+      apply: 'build',
+      closeBundle(error?: Error): void {
+        if (error) {
+          return;
+        }
+        const distDir = path.resolve(__dirname, 'dist');
+        const srcAssets = path.resolve(__dirname, 'src/assets');
+        const distAssets = path.resolve(distDir, 'src/assets');
+        if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+          fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+        }
+      },
+    },
+  ],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, '.'),
+    },
+  },
+});
+
+==== END FILE: vite.config.ts ====
+
+################################################################
+# BINARY FILES (in the zip only):
+# - src/assets/images/concrete-wide.jpg
+# - src/assets/images/monstera-portrait.jpg
+# - src/assets/images/terracotta-studio.jpg
+################################################################
