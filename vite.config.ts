@@ -26,6 +26,7 @@ export default defineConfig({
       },
     },
   ],
+  base: process.env.GITHUB_PAGES === 'true' ? '/chop-/' : '/',
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),

@@ -1,5 +1,7 @@
 # Chop UI
 
+**Live app:** https://ngesa-cloud.github.io/chop-/
+
 Client-side web app that slices an image into numbered PNG tiles for Instagram profile grids (`3:4`) or carousels (`1:1`). All cropping, padding, and ZIP packaging runs locally in the browser using HTML5 Canvas and JSZip.
 
 ## Features
