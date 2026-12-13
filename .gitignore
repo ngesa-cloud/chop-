@@ -8,3 +8,5 @@ coverage/
 !.env.example
 .aistudio/
 .playwright-cli/
+__pycache__/
+chop_out/
